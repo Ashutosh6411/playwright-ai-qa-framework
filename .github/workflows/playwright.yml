@@ -1,28 +1,35 @@
-name: Playwright Tests
+name: Playwright Docker Tests
 on:
   push:
-    branches: [ main, master ]
+    branches: [main]
   pull_request:
-    branches: [ main, master ]
+    branches: [main]
 jobs:
   test:
-    timeout-minutes: 60
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
-      with:
-        node-version: lts/*
-    - name: Install dependencies
-      run: npm ci
-    - name: Install Playwright Browsers
-      run: npx playwright install --with-deps
-    - name: Run Playwright UI tests
-      run: npx playwright test
+    - name: Check out the project
+      uses: actions/checkout@v4
+    - name: Build the Playwright test image
+      id: docker_build
+      run: docker build -t playwright-ai-qa-framework .
+    - name: Run UI tests in Docker
+      run: |
+        docker run --rm --init --ipc=host \
+          -v "$GITHUB_WORKSPACE/playwright-report:/app/playwright-report" \
+          -v "$GITHUB_WORKSPACE/test-results:/app/test-results" \
+          playwright-ai-qa-framework
     - name: Run Playwright API tests
-      if: ${{ always() && !cancelled() }}
-      run: npx playwright test --config=playwright.api.config.ts
-    - uses: actions/upload-artifact@v4
+      if: ${{ always() && !cancelled() && steps.docker_build.outcome == 'success' }}
+      run: |
+        docker run --rm --init --ipc=host \
+          -v "$GITHUB_WORKSPACE/playwright-report:/app/playwright-report" \
+          -v "$GITHUB_WORKSPACE/test-results:/app/test-results" \
+          playwright-ai-qa-framework \
+          npx playwright test --config=playwright.api.config.ts
+    - name: Upload Playwright reports and test evidence
+      uses: actions/upload-artifact@v4
       if: ${{ always() && !cancelled() }}
       with:
         name: playwright-test-evidence
@@ -30,3 +37,4 @@ jobs:
           playwright-report/
           test-results/
         retention-days: 30
+        if-no-files-found: warn
